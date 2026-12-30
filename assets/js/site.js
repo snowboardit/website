@@ -127,6 +127,7 @@
     };
 
     const cellH = 16;
+    const FONT = '13px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
     let cellW = 8;
     let cols = 0;
     let rows = 0;
@@ -176,10 +177,30 @@
       maskDirty = false;
     };
 
+    // fillText is slow at a few thousand calls a frame. Draw each character
+    // once to its own small canvas, then stamp copies of it.
+    const stamps = new Map();
+    let dpr = 1;
+    const stamp = (ch) => {
+      let s = stamps.get(ch);
+      if (s) return s;
+      s = document.createElement("canvas");
+      s.width = Math.ceil((cellW + 2) * dpr);
+      s.height = Math.ceil((cellH + 4) * dpr);
+      const c = s.getContext("2d");
+      c.scale(dpr, dpr);
+      c.font = FONT;
+      c.textBaseline = "top";
+      c.fillStyle = "#f0ede6";
+      c.fillText(ch, 0, 0);
+      stamps.set(ch, s);
+      return s;
+    };
+
     const put = (ch, x, y, level = 1) => {
       if (x < 0 || y < 0 || x >= cols || y >= rows) return;
       ctx.globalAlpha = Math.min(1, mask[y * cols + x] * level);
-      ctx.fillText(ch, x * cellW, y * cellH);
+      ctx.drawImage(stamp(ch), Math.round(x * cellW * dpr), Math.round(y * cellH * dpr));
     };
 
     // A flat stroke at the top, middle or bottom of a cell (f is 0..1).
@@ -358,41 +379,51 @@
       const near = { base: nearBase, speed: 6, level: 1, span, pad };
       // The first storm starts on screen: right of the text on wide screens.
       const first = pad + w * (w > 900 ? 0.72 : 0.36);
-      const room = unit * 1.5;
       const stretch = span / Math.max(1, storms);
-      for (let s = 0; s < storms; s++) {
-        clouds.push({ ...near, ...cumulonimbus(unit, nearBase, w, h), x: first + s * stretch });
-      }
-      const free = storms ? stretch - room * 2 : span;
-      const count = Math.max(2, Math.round(free / 460));
+      const stormHalf = storms ? Math.min(unit, w * 0.33) * 0.9 : 0;
       for (let s = 0; s < Math.max(1, storms); s++) {
-        for (let i = 0; i < count; i++) {
+        // One stretch of the loop: a storm, then cumulus with uneven gaps.
+        const start = first + s * stretch;
+        if (storms) clouds.push({ ...near, ...cumulonimbus(unit, nearBase, w, h), x: start });
+        const count = Math.max(2, Math.round((stretch - stormHalf * 2) / (unit * 2.6)));
+        const tallAt = Math.floor(hash(s, 31) * count);
+        const sizes = Array.from({ length: count }, (_, i) => {
           const seed = s * 17 + i;
-          const tall = i === count - 1;
-          const u = unit * (tall ? 0.95 : 0.65 + hash(seed, 5) * 0.4);
-          const x = storms ? first + s * stretch + room + ((i + 0.5) * free) / count : ((i + 0.5) * span) / count;
-          // The cloud upwind of the storm is the tall one, still growing.
-          clouds.push({ ...near, ...cumulus(seed, u, nearBase, tall ? 2.2 : 1), x });
-        }
-      }
-
-      // Far layer.
-      const farBase = row(h * 0.83);
-      const farPad = unit * 0.6;
-      const farSpan = w + farPad * 2;
-      const farCount = Math.max(2, Math.round(farSpan / 230));
-      for (let i = 0; i < farCount; i++) {
-        const seed = 50 + i;
-        const u = unit * 0.5 * (0.7 + hash(seed, 5) * 0.45);
-        clouds.push({
-          ...cumulus(seed, u, farBase, 1),
-          x: ((i + 0.65 + hash(i, 8) * 0.35) * farSpan) / farCount,
-          speed: 3,
-          level: 0.6,
-          span: farSpan,
-          pad: farPad,
+          const tall = i === tallAt;
+          return { seed, tall, u: unit * (tall ? 0.95 : 0.55 + hash(seed, 5) * 0.55) };
+        });
+        // Split the clear sky unevenly: some clouds bunch, some stand alone.
+        const gaps = Array.from({ length: count + 1 }, (_, i) => 0.08 + hash(s * 23 + i, 37) ** 2);
+        const total = gaps.reduce((sum, g) => sum + g, 0);
+        const slack = Math.max(0, stretch - stormHalf * 2 - sizes.reduce((sum, c) => sum + c.u * 1.9, 0));
+        let x = start + stormHalf;
+        sizes.forEach((c, i) => {
+          x += (slack * gaps[i]) / total + c.u * 0.95;
+          clouds.push({ ...near, ...cumulus(c.seed, c.u, nearBase, c.tall ? 2.2 : 1), x });
+          x += c.u * 0.95;
         });
       }
+
+      // Far layer. Depth 0 is nearest; deeper clouds are smaller, dimmer,
+      // slower and lower, toward the horizon.
+      const farPad = unit * 0.6;
+      const farSpan = w + farPad * 2;
+      const farCount = Math.max(3, Math.round(farSpan / 230));
+      const far = Array.from({ length: farCount }, (_, i) => {
+        const seed = 50 + i;
+        const depth = hash(seed, 41);
+        const u = unit * (0.62 - depth * 0.28) * (0.75 + hash(seed, 5) * 0.45);
+        return {
+          ...cumulus(seed, u, row(h * (0.76 + depth * 0.09)), 1),
+          depth,
+          x: ((i + hash(seed, 8) * 0.9) * farSpan) / farCount,
+          speed: 4 - depth * 2,
+          level: 0.72 - depth * 0.28,
+          span: farSpan,
+          pad: farPad,
+        };
+      });
+      clouds.push(...far.sort((m, n) => m.depth - n.depth));
     };
 
     // Draw one cloud, leaving out cells that a nearer cloud already covers.
@@ -511,15 +542,13 @@
     };
 
     const layout = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      stamps.clear();
       const w = window.innerWidth;
       const h = window.innerHeight;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.font = '13px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
-      ctx.textBaseline = "top";
-      ctx.fillStyle = "#f0ede6";
+      ctx.font = FONT;
       cellW = Math.max(6, ctx.measureText("M").width);
       cols = Math.ceil(w / cellW);
       rows = Math.ceil(h / cellH);
