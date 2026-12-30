@@ -5,18 +5,19 @@
 ### Added
 
 - A visit starts on a random background and keeps it from page to page.
-- Background settings in `hugo.toml`: brightness, frame rate, speed per mode.
+- Background settings in `hugo.toml`: brightness, frame rate, speed per mode, storms, rain.
+- A cumulonimbus with an anvil and rain, and a taller cumulus.
 
 ### Changed
 
 - The background dims behind text and is brighter in empty space.
-- Redrew the line characters, so contour lines, radar rings and scope traces join up.
+- Redrew the line characters, so contour lines and radar rings join up.
 - New cumulus clouds and a thinner radar sweep.
 - Only "off" is remembered between visits.
 
 ### Removed
 
-- The snow background.
+- The snow and scope backgrounds.
 
 ## [v1.1.0] - 2026-12-30
 

@@ -22,12 +22,13 @@ disableKinds = ["taxonomy", "term", "rss"]
     fps = 12
     alpha = 0.4              # empty space
     alpha_behind_text = 0.05
+    storms = 1               # cumulonimbus in the cloud loop, 0 = fair weather
+    rain = true              # rain under a storm
     # Motion speed per mode. 1 = as designed, 0.5 = half.
     [params.background.speed]
       cumulus = 1
       radar = 1
       topo = 1
-      scope = 1
 
   # Homepage "Connect" links, in display order.
   [[params.links]]

@@ -31,7 +31,7 @@
   }
 
   // 3. ASCII background, drawn as characters on a canvas.
-  //    The footer button cycles cumulus → radar → topo → scope → off.
+  //    The footer button cycles cumulus → radar → topo → off.
   //    A session starts on a random mode and keeps it across pages.
   //    Long-press jumps to "off", which is also the pause control for motion;
   //    "off" is remembered between visits. Paused when the tab is hidden, one
@@ -56,7 +56,6 @@
     // Frames keep a fixed width so the button never shifts.
     const TAU = Math.PI * 2;
     const sweepAt = (t) => (t * 0.9) % TAU;
-    const wave = "_/^\\_/^\\";
     const MODES = [
       {
         id: "cumulus",
@@ -78,13 +77,6 @@
         icon: "/\\/\\",
         frame: (t) => (Math.floor(t / 1.2) % 2 ? "\\/\\/" : "/\\/\\"),
         draw: (t) => drawTopo(t),
-      },
-      {
-        id: "scope",
-        name: "Scope",
-        icon: "_/^\\",
-        frame: (t) => wave.slice(Math.floor(t / 0.25) % 4, (Math.floor(t / 0.25) % 4) + 4),
-        draw: (t) => drawScope(t),
       },
       { id: "off", name: "Off", icon: "[ ]" },
     ];
@@ -244,11 +236,13 @@
         (k) => (k % 5 === 0 ? 1 : 0.6),
       );
 
-    // Cumulus: two layers of clouds with flat bases. Near clouds are large;
-    // far ones are small, dim, slow and lower, toward the horizon. Shapes come
-    // from hash(), so a resize does not reshuffle the sky.
+    // The sky: two layers of cumulus with flat bases. Near clouds are large and
+    // one of them is a tall tower; far ones are small, dim, slow and lower,
+    // toward the horizon. A cumulonimbus stands on the near base, with its
+    // anvil streaming downwind and rain under it. Shapes come from hash(), so a
+    // resize does not reshuffle the sky. Clouds are listed front to back.
     let clouds = [];
-    let span = 0;
+    let taken = new Uint8Array(0);
     // Side puffs sit high, so the sides bulge out over the base. Two low puffs
     // fill the middle: [x, y, radius] in units.
     const PUFFS = [
@@ -259,74 +253,205 @@
       [-0.24, -0.14, 0.36],
       [0.24, -0.16, 0.38],
     ];
+    // Storm tower: [x in units, height as part of the whole storm, radius in units].
+    const TOWER = [
+      [-0.5, 0.07, 0.36],
+      [0.44, 0.07, 0.38],
+      [0, 0.16, 0.54],
+      [-0.2, 0.37, 0.4],
+      [0.2, 0.48, 0.42],
+      [-0.06, 0.66, 0.38],
+      [0.08, 0.8, 0.36],
+    ];
+    const puffField = (puffs, px, py) => {
+      let v = -1e3;
+      for (const [x, y, r] of puffs) v = Math.max(v, r - Math.hypot(px - x, py - y));
+      return v;
+    };
+
+    const cumulus = (seed, u, base, tall) => {
+      // Each cloud has its own size, and half of them are mirrored.
+      const side = hash(seed, 9) < 0.5 ? -1 : 1;
+      const puffs = PUFFS.map(([x, y, r], j) => [
+        side * x * u,
+        base + y * u * tall * (0.85 + hash(seed + j * 11, 1) * 0.35),
+        r * u * (0.85 + hash(seed + j * 13, 3) * 0.3),
+      ]);
+      // A tall cloud needs a second puff on top, or it splits into a stalk.
+      if (tall > 1) {
+        puffs.push(
+          [side * 0.02 * u, base - u * 0.55, u * 0.44],
+          [side * -0.08 * u, base - u * 0.95, u * 0.36],
+          [side * 0.04 * u, base - u * 1.3, u * 0.28],
+        );
+      }
+      return {
+        base,
+        left: -u * 1.15,
+        right: u * 1.15,
+        top: base - u * (tall > 1 ? 1.75 : 1.3),
+        // Distance inside the cloud in pixels (negative is outside).
+        shape: (px, py, t) => puffField(puffs, px, py) + (noise(px * 0.07 + t * 0.12, py * 0.07) - 0.5) * u * 0.16,
+        fill: (px, py, rim) => {
+          const height = (base - py) / (u * 0.7);
+          return [rim && height > 0.3 ? ":" : "\u00b7", Math.min(0.8, 0.2 + height * 0.55)];
+        },
+      };
+    };
+
+    const cumulonimbus = (unit, base, w, h) => {
+      // Smaller on narrow screens, so the whole anvil fits.
+      const u = Math.min(unit, w * 0.33);
+      // Never taller than the sky above the base.
+      const tallness = Math.min(base - cellH * 3, unit * 2.4, Math.max(u * 1.7, h * (w > 900 ? 0.37 : 0.33)));
+      const top = Math.round((base - tallness) / cellH) * cellH;
+      const thick = tallness * 0.17;
+      const upwind = Math.min(u * 1.1, w * 0.3);
+      const downwind = Math.min(u * 2.2, w * 0.55);
+      const puffs = TOWER.map(([x, y, r]) => [x * u, base - y * tallness, r * u]);
+      // The updraft pokes a small dome through the top of the anvil.
+      const dome = [[0, top + u * 0.04, u * 0.2]];
+      return {
+        base,
+        top: top - u * 0.25,
+        left: -upwind,
+        right: downwind,
+        rain: { from: -u * 0.6, to: u * 0.55, rows: Math.round((h * 0.13) / cellH) },
+        shape: (px, py, t) => {
+          const over = puffField(dome, px, py);
+          if (py <= top) return over;
+          const tower = puffField(puffs, px, py) + (noise(px * 0.07, py * 0.07 + t * 0.3) - 0.5) * u * 0.2;
+          // Anvil: flat on top, ragged underneath, thin toward both tips, and
+          // flared where it meets the tower.
+          const s = px < 0 ? -px / upwind : px / downwind;
+          let anvil = -1e3;
+          if (s < 1) {
+            const flare = Math.exp(-((px / (u * 0.55)) ** 2));
+            const ragged = (noise(px * 0.035 - t * 0.25, 7) - 0.5) * thick * 0.9;
+            const under = top + thick * ((1 - s ** 1.6) + flare * 1.1) + ragged * (1 - flare) * (1 - s);
+            anvil = under - py;
+          }
+          return Math.max(over, tower, anvil);
+        },
+        fill: (px, py, rim) => {
+          // Ice in the anvil is streaks; the base of the tower is heavy.
+          if (py < top + thick) return [rim ? "=" : "-", rim ? 0.75 : 0.45];
+          const height = (base - py) / tallness;
+          if (rim) return [":", 0.8];
+          if (height < 0.22) return ["=", 0.35];
+          return height < 0.45 ? [":", 0.45] : ["\u00b7", 0.6];
+        },
+      };
+    };
+
     const buildClouds = (w, h) => {
       const unit = Math.min(190, Math.max(150, w * 0.3));
-      span = w + unit * 2;
-      const layers = [
-        { base: 0.64, size: 1, level: 1, speed: 7, gap: 500 },
-        { base: 0.83, size: 0.5, level: 0.6, speed: 3, gap: 300 },
-      ];
-      clouds = layers.flatMap((layer, li) => {
-        const count = Math.max(2, Math.round(span / (layer.gap * layer.size + 80)));
-        const base = Math.round((h * layer.base) / cellH) * cellH;
-        return Array.from({ length: count }, (_, i) => {
-          // Each cloud has its own size, and half of them are mirrored.
-          const u = unit * layer.size * (0.7 + hash(i, li + 5) * 0.45);
-          const side = hash(i, li + 9) < 0.5 ? -1 : 1;
-          return {
-            x: ((i + 0.3 + li * 0.35 + hash(i, li + 7) * 0.35) * span) / count,
-            base,
-            u,
-            speed: layer.speed,
-            level: layer.level,
-            puffs: PUFFS.map(([dx, dy, r], j) => [
-              side * dx * u,
-              dy * u * (0.85 + hash(i + j * 11, li + 1) * 0.35),
-              r * u * (0.85 + hash(i + j * 13, li + 3) * 0.3),
-            ]),
-          };
+      const row = (y) => Math.round(y / cellH) * cellH;
+      clouds = [];
+
+      // Near layer. Positions are along a loop of length span; screen x is
+      // position - pad.
+      const nearBase = row(h * 0.64);
+      const storms = Math.max(0, settings.storms ?? 1);
+      const pad = storms ? unit * 2.3 : unit * 1.2;
+      const span = w + pad * 2;
+      const near = { base: nearBase, speed: 6, level: 1, span, pad };
+      // The first storm starts on screen: right of the text on wide screens.
+      const first = pad + w * (w > 900 ? 0.72 : 0.36);
+      const room = unit * 1.5;
+      const stretch = span / Math.max(1, storms);
+      for (let s = 0; s < storms; s++) {
+        clouds.push({ ...near, ...cumulonimbus(unit, nearBase, w, h), x: first + s * stretch });
+      }
+      const free = storms ? stretch - room * 2 : span;
+      const count = Math.max(2, Math.round(free / 460));
+      for (let s = 0; s < Math.max(1, storms); s++) {
+        for (let i = 0; i < count; i++) {
+          const seed = s * 17 + i;
+          const tall = i === count - 1;
+          const u = unit * (tall ? 0.95 : 0.65 + hash(seed, 5) * 0.4);
+          const x = storms ? first + s * stretch + room + ((i + 0.5) * free) / count : ((i + 0.5) * span) / count;
+          // The cloud upwind of the storm is the tall one, still growing.
+          clouds.push({ ...near, ...cumulus(seed, u, nearBase, tall ? 2.2 : 1), x });
+        }
+      }
+
+      // Far layer.
+      const farBase = row(h * 0.83);
+      const farPad = unit * 0.6;
+      const farSpan = w + farPad * 2;
+      const farCount = Math.max(2, Math.round(farSpan / 230));
+      for (let i = 0; i < farCount; i++) {
+        const seed = 50 + i;
+        const u = unit * 0.5 * (0.7 + hash(seed, 5) * 0.45);
+        clouds.push({
+          ...cumulus(seed, u, farBase, 1),
+          x: ((i + 0.65 + hash(i, 8) * 0.35) * farSpan) / farCount,
+          speed: 3,
+          level: 0.6,
+          span: farSpan,
+          pad: farPad,
         });
-      });
+      }
+    };
+
+    // Draw one cloud, leaving out cells that a nearer cloud already covers.
+    const drawCloud = (c, cx, t) => {
+      const x0 = Math.max(0, Math.floor((cx + c.left) / cellW));
+      const x1 = Math.min(cols, Math.ceil((cx + c.right) / cellW));
+      const y0 = Math.max(0, Math.floor(c.top / cellH));
+      const y1 = Math.min(rows, Math.ceil(c.base / cellH) + 1);
+      if (x1 <= x0 || y1 <= y0) return;
+      const w = x1 - x0 + 1;
+      const field = [];
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const py = y * cellH;
+          field.push(py >= c.base ? -1e4 : c.shape(x * cellW - cx, py, t));
+        }
+      }
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y - y0) * w + (x - x0);
+          const a = field[i];
+          const b = field[i + 1];
+          const cc = field[i + w];
+          const d = field[i + w + 1];
+          if (Math.max(a, b, cc, d) <= 0 || taken[y * cols + x]) continue;
+          taken[y * cols + x] = 1;
+          if (Math.min(a, b, cc, d) <= 0) {
+            lineCell(a, b, cc, d, 0, x, y, c.level);
+            continue;
+          }
+          const [ch, level] = c.fill(x * cellW - cx, y * cellH, a < cellH * 1.3);
+          put(ch, x, y, c.level * level);
+        }
+      }
+    };
+
+    // Rain: slanted streaks that fall along their own slope, fading with depth.
+    const drawRain = (c, cx, t) => {
+      const top = Math.round(c.base / cellH);
+      const fall = Math.floor(t * 8);
+      for (let k = 0; k < c.rain.rows; k++) {
+        const y = top + k;
+        const x0 = Math.floor((cx + c.rain.from) / cellW) + k;
+        const x1 = Math.ceil((cx + c.rain.to) / cellW) + k;
+        for (let x = Math.max(0, x0); x < Math.min(cols, x1); x++) {
+          if (y >= rows || hash(x - y, y - fall) > 0.2) continue;
+          taken[y * cols + x] = 1;
+          put("\\", x, y, 0.9 * (1 - k / c.rain.rows));
+        }
+      }
     };
 
     const drawCumulus = (t) => {
+      if (taken.length !== cols * rows) taken = new Uint8Array(cols * rows);
+      taken.fill(0);
       for (const c of clouds) {
-        const cx = ((c.x + t * c.speed) % span) - c.u;
-        const x0 = Math.max(0, Math.floor((cx - c.u * 1.15) / cellW));
-        const x1 = Math.min(cols, Math.ceil((cx + c.u * 1.15) / cellW));
-        const y0 = Math.max(0, Math.floor((c.base - c.u * 1.3) / cellH));
-        const y1 = Math.min(rows, Math.ceil(c.base / cellH));
-        if (x1 <= x0 || y1 <= y0) continue;
-        // Distance inside the cloud in pixels (negative is outside).
-        const inside = (x, y) => {
-          const px = x * cellW - cx;
-          const py = y * cellH;
-          if (py >= c.base) return -1e4;
-          let v = -1e3;
-          for (const [dx, dy, r] of c.puffs) v = Math.max(v, r - Math.hypot(px - dx, py - c.base - dy));
-          return v + (noise(px * 0.07 + t * 0.12, py * 0.07) - 0.5) * c.u * 0.16;
-        };
-        const w = x1 - x0 + 1;
-        const field = [];
-        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) field.push(inside(x, y));
-        for (let y = y0; y < y1; y++) {
-          for (let x = x0; x < x1; x++) {
-            const i = (y - y0) * w + (x - x0);
-            const a = field[i];
-            const b = field[i + 1];
-            const cc = field[i + w];
-            const d = field[i + w + 1];
-            if (Math.max(a, b, cc, d) <= 0) continue;
-            if (Math.min(a, b, cc, d) <= 0) {
-              lineCell(a, b, cc, d, 0, x, y, c.level);
-              continue;
-            }
-            // Shading: bright under the sunlit top, thin toward the base.
-            const height = (c.base - y * cellH) / (c.u * 0.7);
-            const rim = a < cellH * 1.3 && height > 0.3;
-            put(rim ? ":" : "\u00b7", x, y, c.level * Math.min(0.8, 0.2 + height * 0.55));
-          }
-        }
+        const cx = ((c.x + t * c.speed) % c.span) - c.pad;
+        drawCloud(c, cx, t);
+        if (c.rain && settings.rain !== false) drawRain(c, cx, t);
       }
     };
 
@@ -383,45 +508,6 @@
         put(arm, x, y, 1.5);
       }
       for (const b of blips) put("+", b.x, b.y, Math.max(0.3, 1.8 * Math.exp(-behind(b.th) * 0.5)));
-    };
-
-    // Scope: graticule plus two traces, drawn by a sweeping beam that leaves
-    // a fading phosphor trail.
-    const drawScope = (t) => {
-      const gx = 12;
-      const gy = 6;
-      const midX = Math.round(cols / 2 / gx) * gx;
-      const midY = Math.round(rows / 2 / gy) * gy;
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const onX = x % gx === 0;
-          const onY = y % gy === 0;
-          if (onX && onY) put("+", x, y, 0.45);
-          else if ((x === midX && !(y % 2)) || (y === midY && !(x % 2))) put("\u00b7", x, y, 0.45);
-        }
-      }
-      // Trace heights are in rows; A is the swing.
-      const A = rows * 0.09;
-      const traces = [
-        { y0: rows * 0.4, f: (x) => A * (Math.sin(x * 0.09 - t * 1.1) + 0.35 * Math.sin(x * 0.27 + t * 0.7)) },
-        { y0: rows * 0.72, f: (x) => A * 0.8 * Math.tanh(3 * Math.sin(x * 0.05 + t * 0.6)) },
-      ];
-      const beam = ((t * cols) / 2.5) % cols;
-      for (const tr of traces) {
-        for (let x = 0; x < cols; x++) {
-          const age = (beam - x + cols) % cols;
-          const level = Math.max(0.55, 1.3 * Math.exp(-age / (cols * 0.5)));
-          const y1 = tr.y0 + tr.f(x);
-          const y2 = tr.y0 + tr.f(x + 1);
-          const mid = (y1 + y2) / 2;
-          const row = Math.floor(mid);
-          if (Math.abs(y2 - y1) <= 1.5) {
-            put(segment(0, mid - row - (y2 - y1) / 2, 1, mid - row + (y2 - y1) / 2), x, row, level);
-          } else {
-            for (let r = Math.floor(Math.min(y1, y2)); r <= Math.floor(Math.max(y1, y2)); r++) put("|", x, r, level);
-          }
-        }
-      }
     };
 
     const layout = () => {

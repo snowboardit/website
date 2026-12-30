@@ -38,7 +38,8 @@ Rebuild from the vault: `personal-brand-system-assets/build-marks.py`. Do not ed
 
 ## Background
 ASCII field on a canvas behind everything (`assets/js/site.js`), in Chalk, plus an Orange glow blended with `overlay` at the bottom.
-The field is dim behind text and brighter in empty space. Brightness, frame rate and speed are in `hugo.toml` `[params.background]`.
-Modes: cumulus, radar, topo, scope, off. A session starts on a random mode (never off) and keeps it across pages. The footer button (ASCII icon of the current mode, animated in step with the field) cycles them; long-press jumps to off.
+The field is dim behind text and brighter in empty space. Brightness, frame rate, speed, storm count and rain are in `hugo.toml` `[params.background]`.
+Cumulus mode is a soaring sky: two layers of fair-weather cumulus on flat bases, one taller tower, and a cumulonimbus with its anvil downwind and rain under it. No lightning (no flashing).
+Modes: cumulus, radar, topo, off. A session starts on a random mode (never off) and keeps it across pages. The footer button (ASCII icon of the current mode, animated in step with the field) cycles them; long-press jumps to off.
 "Off" is the pause control for motion (WCAG 2.2.2) and is the only choice kept between visits. Reduced motion: one still frame. No JS: no field, no button.
 Plates and the nameplate are solid Night. Footer text is Soft (7.6:1 worst case over the field).
