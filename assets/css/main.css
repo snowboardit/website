@@ -443,6 +443,48 @@ h1 {
   margin: 0;
 }
 
+/* Linked photographs */
+html:has(.photo-viewer[open]) {
+  overflow: hidden;
+}
+.photo-viewer {
+  width: min(70rem, 94vw);
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: var(--night);
+  color: var(--soft);
+  font-size: 1rem;
+}
+.photo-viewer::backdrop {
+  background: rgb(0 0 0 / 85%);
+}
+.photo-viewer img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: calc(100dvh - 8rem);
+  object-fit: contain;
+}
+.photo-viewer form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s2) var(--s4);
+}
+.photo-viewer button {
+  min-height: 44px;
+  padding: 0 var(--s2);
+  border: 0;
+  background: none;
+  color: var(--chalk);
+  font: inherit;
+  text-decoration: underline 2px var(--orange);
+  text-underline-offset: var(--s1);
+  cursor: pointer;
+}
+
 /* Footer */
 .site-footer {
   /* Transparent over the background field. Text is Soft, not Muted:

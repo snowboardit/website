@@ -13,7 +13,24 @@
     window.history.replaceState(null, "", url);
   }
 
-  // 2. ASCII background, drawn as characters on a canvas.
+  // 2. Photo links still open the image directly without dialog support.
+  if (window.HTMLDialogElement?.prototype.showModal) {
+    document.querySelectorAll(".photo-link").forEach((link) => {
+      const dialog = link.nextElementSibling.content.querySelector("dialog");
+      document.body.append(dialog);
+      link.setAttribute("aria-haspopup", "dialog");
+      link.addEventListener("click", (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        dialog.showModal();
+      });
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+    });
+  }
+
+  // 3. ASCII background, drawn as characters on a canvas.
   //    The footer button cycles topo → cumulus → radar → snow → scope → off.
   //    Long-press jumps to "off", which is also the pause control for motion. First visit is always topo; the
   //    choice is remembered. 12 fps, paused when the tab is hidden, one
@@ -359,7 +376,7 @@
     run();
   }
 
-  // 3. Hello to anyone who opens devtools.
+  // 4. Hello to anyone who opens devtools.
   const mark = [
     "    __  _____",
     "   /  |/  / /",

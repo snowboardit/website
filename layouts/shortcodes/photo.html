@@ -1,0 +1,10 @@
+{{- $photo := .Page.Resources.GetMatch (.Get "src") -}}
+<a class="photo-link" href="{{ $photo.RelPermalink }}">{{ .Get "link" }}</a><template>
+  <dialog class="photo-viewer" aria-label="{{ .Get "link" }} photo">
+    <img src="{{ $photo.RelPermalink }}" width="{{ $photo.Width }}" height="{{ $photo.Height }}" alt="{{ .Get "alt" }}" loading="lazy">
+    <form method="dialog">
+      <span>{{ .Get "caption" }}</span>
+      <button autofocus>Close</button>
+    </form>
+  </dialog>
+</template>{{- /* Keep adjacent punctuation against the link. */ -}}
