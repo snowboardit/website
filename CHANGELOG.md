@@ -1,5 +1,16 @@
 # Changelog
 
+## [v1.1.0] - 2026-12-30
+
+### Added
+
+- A view of the White Mountains from the cockpit of the Bluebird on the About page.
+- A photo of the Bluebird from 2015. Select its name in the bio to see the photo without losing your place. The link opens the image directly without JavaScript.
+
+### Changed
+
+- Rewrote the About page and replaced the technology list with areas of focus.
+
 ## [v1.0.0] - 2026-10-09
 
 Breaking: new design and a custom theme. Blowfish is gone.
