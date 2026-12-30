@@ -7,22 +7,22 @@ avatar: true
 spec:
   - label: Based
     value: Maine
-  - label: Stack
-    value: Go · Node · Postgres · Redis · NATS · Docker · AWS
+  - label: Focus
+    value: Backend engineering · Distributed systems · Observability
   - label: Interests
     value: Wrenching · Soaring · Farming · Woodworking · Snowboarding
 ---
 
-I'm a backend-focused full-stack engineer in Maine. I build features across the stack, but my favorite work is the plumbing between services: distributed messaging and event-driven architecture.
+I want my software to be like a well-designed car: enjoyable to use, easy to understand, and easy to work on. I've been the mechanic. Before I wrote software for a living, I helped keep over a hundred client networks running. I grew frustrated with the limitations of the software I worked with and promised myself I'd do better by the people who would someday use mine.
 
-At [Defendify](https://defendify.com), I moved our service-to-service gateway from HTTP to NATS: I wrote the spec, built the new engine, and led the migration of other services onto it. I also wrote the shared NATS request-reply library our Node services use.
+What started with a fascination for old networking equipment and a server I repaired for my homelab turned into years of late nights teaching myself to code alongside full-time jobs. Today, I'm a backend-focused full-stack engineer at [Defendify](https://defendify.com), a cybersecurity company in Maine.
 
-I led the move of our document generation service to CloudEvents. That first needed a claim check: large payloads go to S3, and only a reference travels over NATS. I've also added OpenTelemetry tracing to a Go service in our security event pipeline and contributed to open-source tools like [slack-go/slack](https://github.com/slack-go/slack).
+One of the first things my boss told me when I joined was to "defer complexity." I still think about those two words several times a day. I love reading code that makes a complicated problem easy to understand, and I take a lot of pride in writing it that way myself.
 
-I came to software the long way: aviation school, commercial AV installs, IT at an MSP, then freelance work before Defendify. I care about clean architecture, the Unix philosophy, and simple code the next person can maintain.
+I fly airplanes and gliders, and I'll take the glider any day. One cold, windy day I spent over three hours riding the ridge at Cannon Mountain in the Bluebird, a Schweizer 1-26 with a 40-foot wingspan that weighs around 400 pounds empty. I could have stayed up for hours longer, but when I finally decided to give someone else a turn, the lift was still so good I had to pull the spoilers just to get down.
 
-Outside of work, I fly gliders and serve as a board member and webmaster for the [Franconia Soaring Foundation](https://soarfranconia.org/). For almost a year, I co-led the working group that met nearly every week to plan how we'd use our new training and operations center, and I helped plan and install its network cabling.
+{{< figure src="bluebird.webp" width="1440" height="1080" loading="lazy" alt="The Bluebird's wing above the ski trails at Cannon Mountain, with snow on the ridges beyond." caption="From the cockpit of the Bluebird, just west of Cannon Mountain, NH. Mount Lafayette in the foreground and Mount Washington in the distance." >}}
 
-Home is a small farm in Maine with my wife, our greyhounds, cats, and horses. I love to tinker and get my hands dirty: cars, ATVs, mowers, woodworking, taking things apart to fix them, and the garden.
+I'm also a board member and webmaster for the [Franconia Soaring Foundation](https://soarfranconia.org/). Home is a small farm in Maine with my wife, our greyhounds, cats, and horses. Living on a small farm has given me plenty of practice with one of the harder parts of engineering: deciding what's worth doing now, what can wait, and when to leave well enough alone.
 
 More detail on the [Experience](/experience/) page.

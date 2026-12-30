@@ -413,6 +413,19 @@ h1 {
 .prose p {
   margin: 0 0 var(--s5);
 }
+.prose figure {
+  margin: 0 0 var(--s5);
+}
+.prose figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.prose figcaption {
+  margin-top: var(--s2);
+  color: var(--muted);
+  font-size: 1rem;
+}
 .prose strong {
   color: var(--chalk);
   font-weight: 600;
