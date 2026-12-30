@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- A visit starts on a random background and keeps it from page to page.
+- Background settings in `hugo.toml`: brightness, frame rate, speed per mode.
+
+### Changed
+
+- The background dims behind text and is brighter in empty space.
+- Redrew the line characters, so contour lines, radar rings and scope traces join up.
+- New cumulus clouds and a thinner radar sweep.
+- Only "off" is remembered between visits.
+
+### Removed
+
+- The snow background.
+
 ## [v1.1.0] - 2026-12-30
 
 ### Added

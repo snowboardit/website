@@ -31,39 +31,88 @@
   }
 
   // 3. ASCII background, drawn as characters on a canvas.
-  //    The footer button cycles topo → cumulus → radar → snow → scope → off.
-  //    Long-press jumps to "off", which is also the pause control for motion. First visit is always topo; the
-  //    choice is remembered. 12 fps, paused when the tab is hidden, one
-  //    still frame under prefers-reduced-motion.
+  //    The footer button cycles cumulus → radar → topo → scope → off.
+  //    A session starts on a random mode and keeps it across pages.
+  //    Long-press jumps to "off", which is also the pause control for motion;
+  //    "off" is remembered between visits. Paused when the tab is hidden, one
+  //    still frame under prefers-reduced-motion. Settings: hugo.toml
+  //    [params.background].
   const canvas = document.querySelector(".bg__field");
   const ctx = canvas && canvas.getContext("2d");
   const toggle = document.querySelector(".bg-toggle");
   if (ctx) {
+    let settings = {};
+    try {
+      settings = JSON.parse(canvas.dataset.settings) || {};
+    } catch {
+      settings = {};
+    }
+    const FPS = settings.fps || 12;
+    const ALPHA = settings.alpha ?? 0.4;
+    const TEXT_ALPHA = settings.alpha_behind_text ?? 0.05;
+    const SPEED = settings.speed || {};
+
     // Each mode has a still icon and an animated frame that follows the field.
     // Frames keep a fixed width so the button never shifts.
     const TAU = Math.PI * 2;
     const sweepAt = (t) => (t * 0.9) % TAU;
     const wave = "_/^\\_/^\\";
     const MODES = [
-      { id: "topo", name: "Topo", icon: "/\\/\\", frame: (t) => (Math.floor(t / 1.2) % 2 ? "\\/\\/" : "/\\/\\") },
-      { id: "cumulus", name: "Cumulus", icon: ".Oo ", frame: (t) => [".Oo ", " .Oo", "o .O", "Oo ."][Math.floor(t) % 4] },
-      { id: "radar", name: "Radar", icon: "(/)", frame: (t) => `(${stroke(sweepAt(t))})` },
-      { id: "snow", name: "Snow", icon: "*.*", frame: (t) => (Math.floor(t / 0.6) % 2 ? ".*." : "*.*") },
-      { id: "scope", name: "Scope", icon: "_/^\\", frame: (t) => wave.slice(Math.floor(t / 0.25) % 4, (Math.floor(t / 0.25) % 4) + 4) },
+      {
+        id: "cumulus",
+        name: "Cumulus",
+        icon: ".Oo ",
+        frame: (t) => [".Oo ", " .Oo", "o .O", "Oo ."][Math.floor(t) % 4],
+        draw: (t) => drawCumulus(t),
+      },
+      {
+        id: "radar",
+        name: "Radar",
+        icon: "(/)",
+        frame: (t) => `(${"-\\|/"[Math.round(sweepAt(t) / (Math.PI / 4)) % 4]})`,
+        draw: (t) => drawRadar(t),
+      },
+      {
+        id: "topo",
+        name: "Topo",
+        icon: "/\\/\\",
+        frame: (t) => (Math.floor(t / 1.2) % 2 ? "\\/\\/" : "/\\/\\"),
+        draw: (t) => drawTopo(t),
+      },
+      {
+        id: "scope",
+        name: "Scope",
+        icon: "_/^\\",
+        frame: (t) => wave.slice(Math.floor(t / 0.25) % 4, (Math.floor(t / 0.25) % 4) + 4),
+        draw: (t) => drawScope(t),
+      },
       { id: "off", name: "Off", icon: "[ ]" },
     ];
-    const FPS = 12;
-    const MAX_ALPHA = 0.14;
-    const RAMP = " .\u00b7:-=+*";
-    const cellH = 16;
+    const OFF = MODES.length - 1;
 
-    let stored = null;
-    try {
-      stored = localStorage.getItem("bg");
-    } catch {
-      stored = null;
+    // Storage can throw (private mode, storage off). Then the choice lasts
+    // for this page only.
+    const read = (store) => {
+      try {
+        return window[store].getItem("bg");
+      } catch {
+        return null;
+      }
+    };
+    const write = (store, value) => {
+      try {
+        if (value === null) window[store].removeItem("bg");
+        else window[store].setItem("bg", value);
+      } catch {
+        // Nothing to do.
+      }
+    };
+
+    let modeIndex = read("localStorage") === "off" ? OFF : MODES.findIndex((m) => m.id === read("sessionStorage"));
+    if (modeIndex < 0) {
+      modeIndex = Math.floor(Math.random() * OFF);
+      write("sessionStorage", MODES[modeIndex].id);
     }
-    let modeIndex = Math.max(0, MODES.findIndex((m) => m.id === stored));
 
     // Value noise, 0..1.
     const hash = (x, y) => {
@@ -84,125 +133,261 @@
       const d = hash(xi + 1, yi + 1);
       return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
     };
-    const smooth = (a, b, x) => {
-      const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
-      return k * k * (3 - 2 * k);
-    };
-    // Stroke character for a direction angle (radians, screen y down).
-    const stroke = (a) => "-\\|/"[((Math.round(a / (Math.PI / 4)) % 4) + 4) % 4];
 
+    const cellH = 16;
+    let cellW = 8;
     let cols = 0;
     let rows = 0;
-    let cellW = 8;
-    let radar = null;
-    let flakes = [];
-    let grid = new Float32Array(0);
 
-    // Contour modes: a height field drawn as level lines. Heights are sampled
-    // on cell corners; a cell gets a stroke when a level crosses it, so lines
-    // stay continuous and one cell wide. Every 5th level is an index line.
-    // y is scaled 2x in the noise because cells are 2:1.
-    const contours = {
-      topo: {
-        levels: 12,
-        min: 0,
-        height: (x, y, t) =>
-          noise(x * 0.016 + t * 0.004, y * 0.032) * 0.72 + noise(x * 0.04, y * 0.08 - t * 0.003) * 0.28,
-      },
-      cumulus: {
-        levels: 9,
-        min: 0.02,
-        // A band of cumulus with one flat base: the condensation level.
-        height: (x, y, t) => {
-          const base = rows * 0.42;
-          const tops = rows * 0.08;
-          if (y > base + 1 || y < tops - 2) return 0;
-          const n = noise(x * 0.035 - t * 0.09, y * 0.09) * 0.7 + noise(x * 0.09 - t * 0.12, y * 0.2) * 0.3;
-          const rise = smooth(tops, base - (base - tops) * 0.35, y);
-          const cut = smooth(base + 0.6, base - 0.4, y);
-          return Math.max(0, n * 1.25 - 0.42) * rise * cut;
-        },
-      },
+    // Text on the page, in document coordinates. The field is dim behind it.
+    let textRects = [];
+    let mask = new Float32Array(0);
+    let maskDirty = true;
+    const page = document.querySelector(".wrap");
+
+    const measureText = () => {
+      textRects = [];
+      const range = document.createRange();
+      const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+      const add = (r) => {
+        if (!r.width || !r.height) return;
+        const x = window.scrollX;
+        const y = window.scrollY;
+        textRects.push([r.left + x, r.top + y, r.right + x, r.bottom + y]);
+      };
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.nodeValue.trim()) continue;
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) add(r);
+      }
+      page.querySelectorAll(".home svg").forEach((el) => add(el.getBoundingClientRect()));
+      maskDirty = true;
     };
 
-    const drawContours = (c, t) => {
+    // Per-cell alpha: full in empty space, low behind text, half between.
+    const buildMask = () => {
+      if (mask.length !== cols * rows) mask = new Float32Array(cols * rows);
+      mask.fill(ALPHA);
+      const edge = (ALPHA + TEXT_ALPHA) / 2;
+      for (const [left, top, right, bottom] of textRects) {
+        const x0 = Math.floor((left - window.scrollX) / cellW) - 1;
+        const x1 = Math.ceil((right - window.scrollX) / cellW) + 1;
+        const y0 = Math.floor((top - window.scrollY) / cellH);
+        const y1 = Math.ceil((bottom - window.scrollY) / cellH);
+        for (let y = Math.max(0, y0 - 1); y < Math.min(rows, y1 + 1); y++) {
+          for (let x = Math.max(0, x0 - 1); x < Math.min(cols, x1 + 1); x++) {
+            const inner = x >= x0 && x < x1 && y >= y0 && y < y1;
+            mask[y * cols + x] = Math.min(mask[y * cols + x], inner ? TEXT_ALPHA : edge);
+          }
+        }
+      }
+      maskDirty = false;
+    };
+
+    const put = (ch, x, y, level = 1) => {
+      if (x < 0 || y < 0 || x >= cols || y >= rows) return;
+      ctx.globalAlpha = Math.min(1, mask[y * cols + x] * level);
+      ctx.fillText(ch, x * cellW, y * cellH);
+    };
+
+    // A flat stroke at the top, middle or bottom of a cell (f is 0..1).
+    const flat = (f) => (f < 0.34 ? "\u00af" : f > 0.66 ? "_" : "-");
+
+    // Character for a line segment inside one cell, in cell units. The angle
+    // is measured in pixels, because cells are about twice as tall as wide.
+    const segment = (x1, y1, x2, y2) => {
+      const dx = (x2 - x1) * cellW;
+      const dy = (y2 - y1) * cellH;
+      const steep = Math.atan2(Math.abs(dy), Math.abs(dx));
+      if (steep < 0.74) return flat((y1 + y2) / 2);
+      if (steep > 1.31) return "|";
+      return dx * dy < 0 ? "/" : "\\";
+    };
+
+    // Draw where the line "height = at" passes through cell (x, y), given the
+    // four corner heights: a top-left, b top-right, c bottom-left, d bottom-right.
+    const lineCell = (a, b, c, d, at, x, y, level) => {
+      const p = [];
+      if (a < at !== b < at) p.push((at - a) / (b - a), 0);
+      if (b < at !== d < at) p.push(1, (at - b) / (d - b));
+      if (c < at !== d < at) p.push((at - c) / (d - c), 1);
+      if (a < at !== c < at) p.push(0, (at - a) / (c - a));
+      if (p.length >= 4) put(segment(p[0], p[1], p[2], p[3]), x, y, level);
+    };
+
+    // Level lines of a height field (0..1), sampled on cell corners.
+    let grid = new Float32Array(0);
+    const drawLines = (height, levels, levelOf) => {
       const gw = cols + 1;
       const gh = rows + 1;
       if (grid.length !== gw * gh) grid = new Float32Array(gw * gh);
-      for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) grid[y * gw + x] = c.height(x, y, t);
+      for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) grid[y * gw + x] = height(x, y);
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const a = grid[y * gw + x];
           const b = grid[y * gw + x + 1];
-          const cc = grid[(y + 1) * gw + x];
+          const c = grid[(y + 1) * gw + x];
           const d = grid[(y + 1) * gw + x + 1];
-          const hi = Math.max(a, b, cc, d);
-          if (hi <= c.min) continue;
-          const kLo = Math.floor(Math.min(a, b, cc, d) * c.levels);
-          const kHi = Math.floor(hi * c.levels);
-          if (kLo === kHi) continue;
-          // Slope in screen pixels; the line runs perpendicular to it.
-          const gx = (b + d - a - cc) / (2 * cellW);
-          const gy = (cc + d - a - b) / (2 * cellH);
-          ctx.globalAlpha = kHi % 5 === 0 ? MAX_ALPHA : MAX_ALPHA * 0.6;
-          ctx.fillText(stroke(Math.atan2(gy, gx) + Math.PI / 2), x * cellW, y * cellH);
+          const k = Math.floor(Math.max(a, b, c, d) * levels);
+          if (k === Math.floor(Math.min(a, b, c, d) * levels)) continue;
+          lineCell(a, b, c, d, k / levels, x, y, levelOf(k));
         }
       }
     };
 
-    // Radar: range rings, a sweep with a fading trail, blips lit by the sweep.
+    // Topo: contour lines. Every 5th level is a brighter index line. y is
+    // scaled 2x in the noise because cells are 2:1.
+    const drawTopo = (t) =>
+      drawLines(
+        (x, y) => noise(x * 0.016 + t * 0.004, y * 0.032) * 0.72 + noise(x * 0.04, y * 0.08 - t * 0.003) * 0.28,
+        11,
+        (k) => (k % 5 === 0 ? 1 : 0.6),
+      );
+
+    // Cumulus: two layers of clouds with flat bases. Near clouds are large;
+    // far ones are small, dim, slow and lower, toward the horizon. Shapes come
+    // from hash(), so a resize does not reshuffle the sky.
+    let clouds = [];
+    let span = 0;
+    // Side puffs sit high, so the sides bulge out over the base. Two low puffs
+    // fill the middle: [x, y, radius] in units.
+    const PUFFS = [
+      [-0.68, -0.22, 0.27],
+      [-0.3, -0.46, 0.31],
+      [0.14, -0.6, 0.38],
+      [0.62, -0.26, 0.29],
+      [-0.24, -0.14, 0.36],
+      [0.24, -0.16, 0.38],
+    ];
+    const buildClouds = (w, h) => {
+      const unit = Math.min(190, Math.max(150, w * 0.3));
+      span = w + unit * 2;
+      const layers = [
+        { base: 0.64, size: 1, level: 1, speed: 7, gap: 500 },
+        { base: 0.83, size: 0.5, level: 0.6, speed: 3, gap: 300 },
+      ];
+      clouds = layers.flatMap((layer, li) => {
+        const count = Math.max(2, Math.round(span / (layer.gap * layer.size + 80)));
+        const base = Math.round((h * layer.base) / cellH) * cellH;
+        return Array.from({ length: count }, (_, i) => {
+          // Each cloud has its own size, and half of them are mirrored.
+          const u = unit * layer.size * (0.7 + hash(i, li + 5) * 0.45);
+          const side = hash(i, li + 9) < 0.5 ? -1 : 1;
+          return {
+            x: ((i + 0.3 + li * 0.35 + hash(i, li + 7) * 0.35) * span) / count,
+            base,
+            u,
+            speed: layer.speed,
+            level: layer.level,
+            puffs: PUFFS.map(([dx, dy, r], j) => [
+              side * dx * u,
+              dy * u * (0.85 + hash(i + j * 11, li + 1) * 0.35),
+              r * u * (0.85 + hash(i + j * 13, li + 3) * 0.3),
+            ]),
+          };
+        });
+      });
+    };
+
+    const drawCumulus = (t) => {
+      for (const c of clouds) {
+        const cx = ((c.x + t * c.speed) % span) - c.u;
+        const x0 = Math.max(0, Math.floor((cx - c.u * 1.15) / cellW));
+        const x1 = Math.min(cols, Math.ceil((cx + c.u * 1.15) / cellW));
+        const y0 = Math.max(0, Math.floor((c.base - c.u * 1.3) / cellH));
+        const y1 = Math.min(rows, Math.ceil(c.base / cellH));
+        if (x1 <= x0 || y1 <= y0) continue;
+        // Distance inside the cloud in pixels (negative is outside).
+        const inside = (x, y) => {
+          const px = x * cellW - cx;
+          const py = y * cellH;
+          if (py >= c.base) return -1e4;
+          let v = -1e3;
+          for (const [dx, dy, r] of c.puffs) v = Math.max(v, r - Math.hypot(px - dx, py - c.base - dy));
+          return v + (noise(px * 0.07 + t * 0.12, py * 0.07) - 0.5) * c.u * 0.16;
+        };
+        const w = x1 - x0 + 1;
+        const field = [];
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) field.push(inside(x, y));
+        for (let y = y0; y < y1; y++) {
+          for (let x = x0; x < x1; x++) {
+            const i = (y - y0) * w + (x - x0);
+            const a = field[i];
+            const b = field[i + 1];
+            const cc = field[i + w];
+            const d = field[i + w + 1];
+            if (Math.max(a, b, cc, d) <= 0) continue;
+            if (Math.min(a, b, cc, d) <= 0) {
+              lineCell(a, b, cc, d, 0, x, y, c.level);
+              continue;
+            }
+            // Shading: bright under the sunlit top, thin toward the base.
+            const height = (c.base - y * cellH) / (c.u * 0.7);
+            const rim = a < cellH * 1.3 && height > 0.3;
+            put(rim ? ":" : "\u00b7", x, y, c.level * Math.min(0.8, 0.2 + height * 0.55));
+          }
+        }
+      }
+    };
+
+    // Radar: range rings, a thin sweep arm with a short fading trail, and
+    // blips lit by the sweep.
+    let radar = null;
+    const buildRadar = (w, h) => {
+      const r = Math.min(w, h) * 0.47;
+      const cx = (w * 0.5) / cellW;
+      const cy = (h * 0.58) / cellH;
+      radar = {
+        cx,
+        cy,
+        r,
+        blips: Array.from({ length: 6 }, (_, i) => {
+          const th = hash(i, 101) * TAU;
+          const rr = (0.2 + hash(i, 202) * 0.75) * r;
+          return {
+            th,
+            x: Math.round(cx + (Math.cos(th) * rr) / cellW),
+            y: Math.round(cy + (Math.sin(th) * rr) / cellH),
+          };
+        }),
+      };
+    };
+
     const drawRadar = (t) => {
-      const { cx, cy, r: r0, blips } = radar;
+      const { cx, cy, r, blips } = radar;
       const sweep = sweepAt(t);
-      const ring = r0 / 4;
+      const behind = (th) => (((sweep - th) % TAU) + TAU) % TAU;
+      const radius = (x, y) => Math.hypot((x - cx) * cellW, (y - cy) * cellH);
+      drawLines(
+        (x, y) => Math.min(1.01, radius(x, y) / r),
+        4,
+        () => 0.55,
+      );
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
-          const dx = (x - cx) * cellW;
-          const dy = (y - cy) * cellH;
-          const r = Math.hypot(dx, dy);
-          if (r > r0) continue;
-          let d = (sweep - Math.atan2(dy, dx)) % TAU;
-          if (d < 0) d += TAU;
-          let v = d < 2.2 ? Math.exp(-d * 2.2) : 0;
-          if (Math.abs(r - Math.round(r / ring) * ring) < cellH * 0.35) v = Math.max(v, 0.55);
-          let ch = null;
-          for (const b of blips) {
-            if (Math.abs(x - b.x) < 0.6 && Math.abs(y - b.y) < 0.6) {
-              let db = (sweep - b.th) % TAU;
-              if (db < 0) db += TAU;
-              v = Math.max(v, Math.exp(-db * 0.5));
-              ch = "+";
-            }
-          }
-          if (v < 0.12) continue;
-          const level = Math.min(RAMP.length - 1, Math.floor(v * RAMP.length));
-          ctx.globalAlpha = (level / (RAMP.length - 1)) * MAX_ALPHA;
-          ctx.fillText(ch || RAMP[level], x * cellW, y * cellH);
+          if (radius(x + 0.5, y + 0.5) > r) continue;
+          const d = behind(Math.atan2((y + 0.5 - cy) * cellH, (x + 0.5 - cx) * cellW));
+          if (d < 0.7) put("\u00b7", x, y, 0.7 * (1 - d / 0.7));
         }
       }
-    };
-
-    // Snow: flakes fall at three depths. Far ones are small, slow, and dim.
-    let lastT = 0;
-    const drawSnow = (t) => {
-      const dt = Math.min(0.25, Math.max(0, t - lastT));
-      lastT = t;
-      for (const f of flakes) {
-        f.y += f.v * dt;
-        if (f.y > rows + 1) {
-          f.y = -1;
-          f.x = Math.random() * cols;
-        }
-        const x = f.x + Math.sin(t * f.sway + f.phase) * 1.2;
-        ctx.globalAlpha = MAX_ALPHA * (0.45 + 0.55 * f.depth);
-        ctx.fillText(f.depth > 0.75 ? "*" : f.depth > 0.4 ? "+" : ".", x * cellW, f.y * cellH);
+      const cos = Math.cos(sweep);
+      const sin = Math.sin(sweep);
+      const arm = segment(0, 0.5, cos / cellW, 0.5 + sin / cellH);
+      const seen = new Set();
+      for (let s = 0; s <= r; s += 3) {
+        const x = Math.floor(cx + (cos * s) / cellW);
+        const y = Math.floor(cy + (sin * s) / cellH);
+        const key = y * cols + x;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        put(arm, x, y, 1.5);
       }
+      for (const b of blips) put("+", b.x, b.y, Math.max(0.3, 1.8 * Math.exp(-behind(b.th) * 0.5)));
     };
 
     // Scope: graticule plus two traces, drawn by a sweeping beam that leaves
     // a fading phosphor trail.
     const drawScope = (t) => {
-      ctx.globalAlpha = MAX_ALPHA * 0.3;
       const gx = 12;
       const gy = 6;
       const midX = Math.round(cols / 2 / gx) * gx;
@@ -211,48 +396,32 @@
         for (let x = 0; x < cols; x++) {
           const onX = x % gx === 0;
           const onY = y % gy === 0;
-          if ((onX && y % 2 === 0) || (onY && x % 2 === 0)) {
-            ctx.globalAlpha = MAX_ALPHA * (x === midX || y === midY ? 0.5 : 0.3);
-            ctx.fillText(onX && onY ? "+" : "\u00b7", x * cellW, y * cellH);
-          }
+          if (onX && onY) put("+", x, y, 0.45);
+          else if ((x === midX && !(y % 2)) || (y === midY && !(x % 2))) put("\u00b7", x, y, 0.45);
         }
       }
-      const A = rows * 0.08;
+      // Trace heights are in rows; A is the swing.
+      const A = rows * 0.09;
       const traces = [
-        { y0: rows * 0.35, f: (x) => A * (Math.sin(x * 0.09 - t * 1.1) + 0.35 * Math.sin(x * 0.27 + t * 0.7)) },
-        { y0: rows * 0.68, f: (x) => A * 0.8 * Math.tanh(3 * Math.sin(x * 0.05 + t * 0.6)) },
+        { y0: rows * 0.4, f: (x) => A * (Math.sin(x * 0.09 - t * 1.1) + 0.35 * Math.sin(x * 0.27 + t * 0.7)) },
+        { y0: rows * 0.72, f: (x) => A * 0.8 * Math.tanh(3 * Math.sin(x * 0.05 + t * 0.6)) },
       ];
       const beam = ((t * cols) / 2.5) % cols;
       for (const tr of traces) {
         for (let x = 0; x < cols; x++) {
           const age = (beam - x + cols) % cols;
-          ctx.globalAlpha = MAX_ALPHA * Math.max(0.4, Math.exp(-age / (cols * 0.5)));
+          const level = Math.max(0.55, 1.3 * Math.exp(-age / (cols * 0.5)));
           const y1 = tr.y0 + tr.f(x);
           const y2 = tr.y0 + tr.f(x + 1);
-          const r1 = Math.round(y1);
-          const r2 = Math.round(y2);
-          const slope = ((y2 - y1) * cellH) / cellW;
-          const ch = Math.abs(slope) < 0.4 ? "-" : Math.abs(slope) > 2.5 ? "|" : slope < 0 ? "/" : "\\";
-          ctx.fillText(ch, x * cellW, r1 * cellH);
-          // Fill steep jumps so the trace stays continuous.
-          for (let r = Math.min(r1, r2) + 1; r < Math.max(r1, r2); r++) ctx.fillText("|", x * cellW, r * cellH);
+          const mid = (y1 + y2) / 2;
+          const row = Math.floor(mid);
+          if (Math.abs(y2 - y1) <= 1.5) {
+            put(segment(0, mid - row - (y2 - y1) / 2, 1, mid - row + (y2 - y1) / 2), x, row, level);
+          } else {
+            for (let r = Math.floor(Math.min(y1, y2)); r <= Math.floor(Math.max(y1, y2)); r++) put("|", x, r, level);
+          }
         }
       }
-    };
-
-    const seedSnow = () => {
-      const n = Math.round((cols * rows) / 30);
-      flakes = Array.from({ length: n }, () => {
-        const depth = Math.random();
-        return {
-          x: Math.random() * cols,
-          y: Math.random() * rows,
-          depth,
-          v: 1.2 + depth * 3.2,
-          sway: 0.4 + Math.random() * 0.6,
-          phase: Math.random() * Math.PI * 2,
-        };
-      });
     };
 
     const layout = () => {
@@ -268,29 +437,18 @@
       cellW = Math.max(6, ctx.measureText("M").width);
       cols = Math.ceil(w / cellW);
       rows = Math.ceil(h / cellH);
-      const cx = cols * 0.5;
-      const cy = rows * 0.55;
-      const r = Math.min(w, h) * 0.46;
-      radar = {
-        cx,
-        cy,
-        r,
-        blips: Array.from({ length: 7 }, () => {
-          const th = Math.random() * Math.PI * 2;
-          const rr = (0.2 + Math.random() * 0.75) * r;
-          return { th, x: cx + (Math.cos(th) * rr) / cellW, y: cy + (Math.sin(th) * rr) / cellH };
-        }),
-      };
-      seedSnow();
+      buildClouds(w, h);
+      buildRadar(w, h);
+      measureText();
     };
 
+    let lastT = 0;
     const draw = (t) => {
+      lastT = t;
+      if (maskDirty) buildMask();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const id = MODES[modeIndex].id;
-      if (contours[id]) drawContours(contours[id], t);
-      else if (id === "radar") drawRadar(t);
-      else if (id === "snow") drawSnow(t);
-      else if (id === "scope") drawScope(t);
+      const mode = MODES[modeIndex];
+      if (mode.draw) mode.draw(t * (SPEED[mode.id] ?? 1));
       ctx.globalAlpha = 1;
     };
 
@@ -325,11 +483,8 @@
 
     const setMode = (i) => {
       modeIndex = i;
-      try {
-        localStorage.setItem("bg", MODES[modeIndex].id);
-      } catch {
-        // Private mode or storage off: the choice lasts for this page only.
-      }
+      write("sessionStorage", MODES[modeIndex].id);
+      write("localStorage", modeIndex === OFF ? "off" : null);
       label();
       run();
     };
@@ -337,7 +492,6 @@
     if (toggle) {
       toggle.hidden = false;
       // Tap: next mode. Long-press (550 ms): straight to Off, the pause control.
-      const OFF = MODES.findIndex((m) => m.id === "off");
       let pressTimer = 0;
       let longPressed = false;
       const cancelPress = () => window.clearTimeout(pressTimer);
@@ -361,6 +515,19 @@
       });
     }
 
+    // Redraw the current frame now, so the dim areas follow the text.
+    let pending = false;
+    const redraw = () => {
+      maskDirty = true;
+      if (pending) return;
+      pending = true;
+      window.requestAnimationFrame(() => {
+        pending = false;
+        draw(lastT);
+      });
+    };
+    window.addEventListener("scroll", redraw, { passive: true });
+
     let resizeTimer = 0;
     window.addEventListener("resize", () => {
       window.clearTimeout(resizeTimer);
@@ -374,6 +541,13 @@
     layout();
     label();
     run();
+    // Text moves when fonts load or the page content changes height.
+    const remeasure = () => {
+      measureText();
+      redraw();
+    };
+    document.fonts?.ready.then(remeasure);
+    if (window.ResizeObserver) new ResizeObserver(remeasure).observe(page);
   }
 
   // 4. Hello to anyone who opens devtools.

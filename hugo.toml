@@ -17,6 +17,18 @@ disableKinds = ["taxonomy", "term", "rss"]
   # Empty = no analytics script.
   cloudflareAnalyticsToken = ""
 
+  # ASCII background (assets/js/site.js). Alpha is 0..1.
+  [params.background]
+    fps = 12
+    alpha = 0.4              # empty space
+    alpha_behind_text = 0.05
+    # Motion speed per mode. 1 = as designed, 0.5 = half.
+    [params.background.speed]
+      cumulus = 1
+      radar = 1
+      topo = 1
+      scope = 1
+
   # Homepage "Connect" links, in display order.
   [[params.links]]
     label = "LinkedIn"
