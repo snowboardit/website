@@ -17,7 +17,7 @@ I want my software to be like a well-designed car: enjoyable to use, easy to und
 
 What started with a fascination for old networking equipment and a server I repaired for my homelab turned into years of late nights teaching myself to code alongside full-time jobs. Today, I'm a backend-focused full-stack engineer at [Defendify](https://defendify.com), a cybersecurity company in Maine.
 
-One of the first things my boss told me when I joined was to "defer complexity." I still think about those two words several times a day. I love reading code that makes a complicated problem easy to understand, and I take a lot of pride in writing it that way myself.
+One of the first things my boss told me when I joined Defendify was that complexity is inevitable, and that we must defer it for as long as possible. I still think about that advice several times a day, especially now that AI agents are an integral part of how I develop software.
 
 I fly airplanes and gliders, and I'll take the glider any day. One cold, windy day I spent over three hours riding the ridge at Cannon Mountain in the {{< photo link="Bluebird" src="bluebird-2015.webp" alt="A person resting a hand on the Bluebird's wing beside the open cockpit on a grass airfield." caption="The Bluebird, a Schweizer SGS 1-26. Franconia, NH, 2015." >}}, a Schweizer 1-26 with a 40-foot wingspan that weighs around 400 pounds empty. I could have stayed up for hours longer, but when I finally decided to give someone else a turn, the lift was still so good I had to pull the spoilers just to get down.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [v1.2.1] - 2026-12-31
+
+### Changed
+
+- Updated the About page to explain why I defer complexity and how AI agents fit into my work.
+
 ## [v1.2.0] - 2026-12-30
 
 ### Added
